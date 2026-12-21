@@ -207,6 +207,7 @@ dialog::backdrop{background:rgba(20,18,16,.55)}
 .prow .th{width:104px;aspect-ratio:16/9;border-radius:5px;background:var(--film);object-fit:cover;flex:none}
 .prow .meta{flex:1;min-width:0}
 .prow .meta b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:640px){.prow{flex-wrap:wrap}.prow .meta{flex:1 1 calc(100% - 120px)}.prow .btn{flex:1}}
 .prow .meta span{font-size:var(--fs-xs);color:var(--sub)}
 .progress{height:14px;border-radius:var(--r-pill);background:var(--soft);border:1px solid var(--line2);overflow:hidden;margin:var(--s3) 0}
 .progress i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s linear}
@@ -471,7 +472,12 @@ dialog::backdrop{background:rgba(20,18,16,.55)}
 <dialog id="projDlg" aria-labelledby="projH">
   <div class="dlg-h"><h2 id="projH">作品</h2><div class="spacer"></div><button class="btn ghost" data-close>閉じる</button></div>
   <div class="dlg-b">
-    <div class="note warn"><b>⚠</b><span>作品は<b>このChromebookのこのブラウザの中だけ</b>に保存されます。提出や持ち帰りは「動画にする」で動画ファイルを作ろう。</span></div>
+    <div class="note warn"><b>⚠</b><span>作品は<b>このChromebookのこのブラウザの中だけ</b>に保存されます。別の端末で続きをつくるときは、<b>書き出す</b>でファイルにしてGoogleドライブに入れ、次の時間に<b>ファイルから読みこむ</b>で開こう。</span></div>
+    <div class="row" style="margin-top:12px">
+      <input type="file" id="packIn" accept=".komadori" hidden>
+      <button class="btn" id="btnPackIn"><svg viewBox="0 0 24 24"><path d="M12 20V9M7 14l5-5 5 5M5 4h14"/></svg>ファイルから読みこむ</button>
+      <span class="help" style="margin:0">書き出した「.komadori」ファイルを選ぶと、新しい作品として開きます。</span>
+    </div>
     <div class="row" style="margin-top:12px">
       <span class="lab" style="margin:0">新しい作品の画面の形</span>
       <div class="seg" id="newAspect" role="group" aria-label="新しい作品の画面の形"><button data-v="16:9" aria-pressed="true">横長 16:9</button><button data-v="4:3">ふつう 4:3</button></div>
@@ -557,6 +563,7 @@ dialog::backdrop{background:rgba(20,18,16,.55)}
       <li>手が写るときは「タイマー」を使う。</li>
       <li>止まって見せたい所は、コマの「長さ」を×2・×3にする。</li>
       <li>コマはドラッグでも並べかえられます。</li>
+      <li>別の端末で続けるときは「作品をひらく」→「書き出す」でファイルにし、Googleドライブへ。次は「ファイルから読みこむ」。</li>
     </ul>
   </div>
 </dialog>
@@ -746,7 +753,7 @@ function drawCamera(){const s=S();cx.save();cx.fillStyle='#111';cx.fillRect(0,0,
     if(s.key.on&&s.key.live){lcx.clearRect(0,0,lc.width,lc.height);cover(lcx,video,video.videoWidth,video.videoHeight,lc.width,lc.height,s.mirror);
       const id=lcx.getImageData(0,0,lc.width,lc.height);keyPixels(id.data);lcx.putImageData(id,0,0);drawBg(cx,W,H);cx.drawImage(lc,0,0,W,H)}
     else cover(cx,video,video.videoWidth,video.videoHeight,W,H,s.mirror)}
-  if(s.onion.on&&sel>=0){const ph=[];for(let i=sel;i>=0&&ph.length<s.onion.n;i--)if(F[i].kind==='photo')ph.push(F[i]);
+  if(s.onion.on&&sel>=0){const ph=[];for(let i=Math.min(sel,F.length-1);i>=0&&ph.length<s.onion.n;i--)if(F[i]&&F[i].kind==='photo')ph.push(F[i]);
     for(let k=ph.length-1;k>=0;k--){const f=ph[k];
     cx.globalAlpha=(s.onion.op/100)*(k===0?1:k===1?.55:.3);cx.drawImage(f.img,0,0,W,H);if(f.drawImg)cx.drawImage(f.drawImg,0,0,W,H)}cx.globalAlpha=1}
   if(s.guide!=='none'){const n=s.guide==='thirds'?3:8;const ny=s.guide==='thirds'?3:Math.round(8*H/W);
@@ -875,7 +882,7 @@ async function newProject(aspect){const all=await dbAll('projects');
   await dbPut('projects',p);await openProject(p.id)}
 async function openProject(pid){
   if(playing)stopPlay();if(everyT)toggleEvery();if(P)await saveNow();
-  F.forEach(f=>{URL.revokeObjectURL(f.photoUrl);if(f.drawUrl)URL.revokeObjectURL(f.drawUrl)});F=[];baseCache.clear();lastDel=null;
+  F.forEach(f=>{URL.revokeObjectURL(f.photoUrl);if(f.drawUrl)URL.revokeObjectURL(f.drawUrl)});F=[];sel=-1;baseCache.clear();lastDel=null;
   const p=await dbGet('projects',pid);if(!p){return newProject()}
   P=p;P.settings=merge(DEF(),p.settings||{});
   const blobs=await dbByPid(pid);const map=new Map(blobs.map(b=>[b.id,b.blob]));const waits=[];
@@ -891,7 +898,7 @@ async function openProject(pid){
 async function openProjects(){const list=(await dbAll('projects')).sort((a,b)=>b.updated-a.updated);const ul=$('#plist');
   ul.innerHTML=list.map(p=>`<li class="prow${p.id===P.id?' cur':''}" data-id="${p.id}"><img class="th" alt="" data-first="${p.frames[0]?p.frames[0].id:''}">
     <div class="meta"><b>${esc(p.name)}${p.id===P.id?'（いま開いている）':''}</b><span class="num">${p.frames.length}コマ・${new Date(p.updated).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span></div>
-    ${p.id===P.id?'':'<button class="btn" data-open>開く</button>'}<button class="btn danger" data-delp aria-label="${esc(p.name)}を消す">消す</button></li>`).join('');
+    ${p.id===P.id?'':'<button class="btn" data-open>開く</button>'}<button class="btn" data-exp aria-label="${esc(p.name)}をファイルに書き出す">書き出す</button><button class="btn danger" data-delp aria-label="${esc(p.name)}を消す">消す</button></li>`).join('');
   for(const img of $$('img[data-first]',ul)){const id=img.dataset.first;if(!id)continue;const b=await dbGet('blobs',id+':p');if(b)img.src=URL.createObjectURL(b.blob)}
   if(!$('#projDlg').open)$('#projDlg').showModal()}
 async function deleteProject(pid){const p=await dbGet('projects',pid);if(!p)return;
@@ -899,6 +906,52 @@ async function deleteProject(pid){const p=await dbGet('projects',pid);if(!p)retu
   const blobs=await dbByPid(pid);for(const b of blobs)await dbDel('blobs',b.id);await dbDel('projects',pid);
   if(pid===P.id){P=null;const rest=(await dbAll('projects')).sort((a,b)=>b.updated-a.updated);if(rest.length)await openProject(rest[0].id);else await newProject()}
   toast('作品を消しました');openProjects()}
+
+
+/* ---------- ファイルに書き出す・読みこむ（.komadori） ----------
+   形：先頭 'KOMADORI-ANIME/1\n' ＋ 見出しの長さ(4バイト) ＋ 見出しJSON ＋ 写真・らくがき・音を順につなげたもの */
+const PACK_MAGIC='KOMADORI-ANIME/1\n';
+const safeName=s=>(String(s||'作品').replace(/[\\/:*?"<>|\n\r\t]/g,'_').trim()||'作品').slice(0,60);
+async function packProject(pid){
+  if(P&&pid===P.id)await saveNow();
+  const p=await dbGet('projects',pid);const map=new Map((await dbByPid(pid)).map(b=>[b.id,b.blob]));
+  const parts=[],list=[];const add=(key,blob)=>{if(!blob)return;list.push({key,type:blob.type||'',size:blob.size});parts.push(blob)};
+  for(const f of p.frames||[]){add(f.id+':p',map.get(f.id+':p'));add(f.id+':d',map.get(f.id+':d'))}
+  for(const k of ['bgm','voice','bg'])add(k,map.get(pid+':'+k));
+  const head=new TextEncoder().encode(JSON.stringify({app:'komadori-anime',ver:1,
+    project:{name:p.name,created:p.created,updated:p.updated,settings:p.settings,bgmName:p.bgmName||'',frames:p.frames||[]},blobs:list}));
+  const len=new Uint8Array(4);new DataView(len.buffer).setUint32(0,head.length);
+  return {name:p.name,blob:new Blob([PACK_MAGIC,len,head,...parts],{type:'application/octet-stream'})}}
+async function exportProject(pid){
+  let r;try{r=await packProject(pid)}catch(e){toast('⚠ 書き出せませんでした');return}
+  const fname=safeName(r.name)+'.komadori';
+  if(window.showSaveFilePicker){
+    try{const h=await showSaveFilePicker({suggestedName:fname,types:[{description:'こまどりアニメの作品',accept:{'application/octet-stream':['.komadori']}}]});
+      const w=await h.createWritable();await w.write(r.blob);await w.close();toast(`✓ 「${h.name}」に書き出しました`);return}
+    catch(e){if(e.name==='AbortError')return}}
+  const a=document.createElement('a');a.href=URL.createObjectURL(r.blob);a.download=fname;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),20000);toast(`✓ 「${fname}」をダウンロードしました。Googleドライブに入れておこう`)}
+async function importProjectFile(file){
+  const bad=()=>toast('⚠ 読みこめませんでした。こまどりアニメ工房で書き出したファイル（.komadori）を選んでください');
+  let h,u8,off;
+  try{const buf=await file.arrayBuffer();u8=new Uint8Array(buf);const mg=new TextEncoder().encode(PACK_MAGIC);
+    if(u8.length<mg.length+4||!mg.every((c,i)=>u8[i]===c))return bad();
+    const hl=new DataView(buf,mg.length,4).getUint32(0);off=mg.length+4;
+    h=JSON.parse(new TextDecoder().decode(u8.subarray(off,off+hl)));off+=hl;
+    if(h.app!=='komadori-anime'||!h.project||!Array.isArray(h.blobs))return bad();
+    if(off+h.blobs.reduce((a,b)=>a+(b.size|0),0)>u8.length)return bad()}
+  catch(e){return bad()}
+  try{const src=h.project,pid=uid(),idmap=new Map();
+    const frames=(src.frames||[]).map(f=>{const nid=uid();idmap.set(f.id,nid);return {id:nid,hold:f.hold||1,kind:f.kind||'photo'}});
+    for(const b of h.blobs){const blob=new Blob([u8.subarray(off,off+b.size)],{type:b.type||''});off+=b.size;
+      let id=null;if(['bgm','voice','bg'].includes(b.key))id=pid+':'+b.key;
+      else{const i=b.key.lastIndexOf(':'),fid=b.key.slice(0,i),t=b.key.slice(i+1);if(idmap.has(fid)&&(t==='p'||t==='d'))id=idmap.get(fid)+':'+t}
+      if(id)await dbPut('blobs',{id,pid,blob})}
+    const all=await dbAll('projects');let name=src.name||'読みこんだ作品';if(all.some(p=>p.name===name))name+='（読みこみ）';
+    await dbPut('projects',{id:pid,name,created:src.created||Date.now(),updated:Date.now(),settings:merge(DEF(),src.settings||{}),bgmName:src.bgmName||'',frames});
+    if($('#projDlg').open)$('#projDlg').close();
+    await openProject(pid);toast(`✓ 「${name}」を読みこみました（${frames.length}コマ）`)}
+  catch(e){toast('⚠ 読みこめませんでした。端末の空きが少ないかもしれません')}}
 
 /* ---------- 画像から足す ---------- */
 async function importImages(files){const list=[...files].filter(f=>f.type.startsWith('image/')).sort((a,b)=>a.name.localeCompare(b.name,'ja',{numeric:true}));
@@ -1094,7 +1147,10 @@ function bind(){
   $('#newAspect').onclick=e=>{const b=e.target.closest('button');if(!b)return;$$('#newAspect button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)))};
   $('#btnNew').onclick=async()=>{const a=$('#newAspect [aria-pressed="true"]').dataset.v;$('#projDlg').close();await newProject(a);toast('新しい作品をつくりました');$('#pname').select()};
   $('#plist').onclick=async e=>{const li=e.target.closest('.prow');if(!li)return;if(e.target.closest('[data-open]')){$('#projDlg').close();await openProject(li.dataset.id);toast(`「${P.name}」を開きました`)}
+    if(e.target.closest('[data-exp]'))exportProject(li.dataset.id);
     if(e.target.closest('[data-delp]'))deleteProject(li.dataset.id)};
+  $('#btnPackIn').onclick=()=>$('#packIn').click();
+  $('#packIn').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)importProjectFile(f)};
   $('#btnHelp').onclick=()=>$('#helpDlg').showModal();
   $$('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
   // 書き出し
